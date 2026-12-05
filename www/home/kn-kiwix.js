@@ -58,12 +58,68 @@
     setTimeout(fixDesc, 600);
   }
 
-  /* PDF bağlantıları indirmesin: yerleşik görüntüleyicide açılsın */
+  /* PDF: tıklayınca "Görüntüle (yeni sekme) / İndir" seçimi. Seçim "hatırla" ile saklanır (kn_pdf_pref). */
+  var uiEn = (function () { try { return localStorage.getItem("kn_lang") === "en"; } catch (e) { return false; } })();
+  var T = uiEn ? { v: "👁 View in new tab", d: "⬇ Download", c: "Cancel", r: "Remember my choice", q: "What do you want to do with this PDF?" }
+               : { v: "👁 Yeni sekmede görüntüle", d: "⬇ İndir", c: "Vazgeç", r: "Seçimimi hatırla", q: "Bu PDF'i ne yapmak istersin?" };
+  function pdfAct(u, mode) {
+    if (mode === "dl") { var a = document.createElement("a"); a.href = u.pathname + u.search; a.download = decodeURIComponent(u.pathname.split("/").pop() || "belge.pdf"); document.body.appendChild(a); a.click(); a.remove(); }
+    else window.open("/home/pdf.html?src=" + encodeURIComponent(u.pathname + u.search), "_blank");
+  }
+  function pdfAsk(u) {
+    var pref = null; try { pref = localStorage.getItem("kn_pdf_pref"); } catch (e) {}
+    if (pref === "view" || pref === "dl") return pdfAct(u, pref);
+    var ov = $("div", "position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font:15px system-ui,sans-serif");
+    var bx = $("div", "background:#fff;color:#14202e;border-radius:14px;padding:18px;max-width:92vw;width:340px;box-shadow:0 10px 40px rgba(0,0,0,.4)");
+    var nm = decodeURIComponent(u.pathname.split("/").pop());
+    bx.innerHTML = '<div style="font-weight:700;margin-bottom:4px">' + T.q + '</div><div style="font-size:12px;opacity:.7;margin-bottom:12px;word-break:break-all"></div>';
+    bx.children[1].textContent = nm;
+    var mk = function (t, bg, fg, fn) { var b = $("button", "display:block;width:100%;margin:6px 0;border:0;border-radius:10px;padding:11px;font:600 14px system-ui;cursor:pointer;background:" + bg + ";color:" + fg, t); b.onclick = fn; bx.appendChild(b); };
+    var cb = $("input"); cb.type = "checkbox"; var lb = $("label", "display:flex;gap:6px;align-items:center;font-size:13px;margin-top:8px"); lb.appendChild(cb); lb.appendChild($("span", "", T.r));
+    var done = function (m) { if (cb.checked) { try { localStorage.setItem("kn_pdf_pref", m); } catch (e) {} } ov.remove(); pdfAct(u, m); };
+    mk(T.v, "#0b6bcb", "#fff", function () { done("view"); }); mk(T.d, "#e9eef5", "#14202e", function () { done("dl"); }); mk(T.c, "transparent", "#666", function () { ov.remove(); });
+    bx.appendChild(lb); ov.appendChild(bx); ov.onclick = function (e) { if (e.target === ov) ov.remove(); }; document.body.appendChild(ov);
+  }
   document.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest("a[href]"); if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
     var u; try { u = new URL(a.href, location.href); } catch (x) { return; }
-    if (u.origin === location.origin && /\.pdf$/i.test(u.pathname)) { e.preventDefault(); (window.top || window).location.href = "/home/pdf.html?src=" + encodeURIComponent(u.pathname + u.search); }
+    if (u.origin === location.origin && /\.pdf$/i.test(u.pathname)) { e.preventDefault(); e.stopPropagation(); pdfAsk(u); }
   }, true);
+
+  /* PDF kartları: başlık/açıklama otomatik, arayüz diline göre çevrilir (yerel Argos; sonuç tarayıcıda + sunucuda önbelleklenir).
+     tr arayüz: İngilizce metin -> Türkçe; en arayüz: Türkçe metin -> İngilizce. */
+  (function () {
+    var tgt = uiEn ? "en" : "tr", dir = uiEn ? "tr-en" : "en-tr", AK = "kn_auto:" + dir + ":";
+    var ENGW = /\b(the|of|in|and|for|with|to|is|are|from|your|how|a|an|recipes?|guide|book|edition|pages)\b/i, TRCH = /[ğüşıöçĞÜŞİÖÇ]/;
+    var WORDS = { "Various": "Çeşitli", "Unknown": "Bilinmiyor" };
+    var wantsXl = function (t) { return uiEn ? TRCH.test(t) : (ENGW.test(t) || WORDS[t]) && !TRCH.test(t); };
+    var busyA = false, applyingA = false, done = new WeakSet();
+    function cards() {
+      var out = [], seen = new Set(), links = document.querySelectorAll('a[href$=".pdf" i]');
+      links.forEach(function (a) {
+        var el = a; while (el.parentElement && el.parentElement !== document.body && (el.parentElement.innerText || "").length < 500 && el.parentElement.querySelectorAll('a[href$=".pdf" i]').length === 1) el = el.parentElement;
+        if (!seen.has(el)) { seen.add(el); out.push(el); }
+      }); return out;
+    }
+    async function runA() {
+      if (busyA) return; busyA = true;
+      try {
+        var cs = cards(); if (!cs.length) return;
+        for (var ci = 0; ci < cs.length; ci++) {
+          var w = document.createTreeWalker(cs[ci], NodeFilter.SHOW_TEXT), n, list = [];
+          while ((n = w.nextNode())) { var t = n.data.trim(); if (t.length > 1 && t.length < 300 && /[A-Za-zÇĞİÖŞÜçğıöşü]{2}/.test(t) && !done.has(n) && !/^(SCRIPT|STYLE)$/.test(n.parentNode.tagName) && wantsXl(t)) list.push([n, t]); }
+          for (var i = 0; i < list.length; i++) {
+            var node = list[i][0], txt = list[i][1], out = (!uiEn && WORDS[txt]) || null;
+            if (!out) { try { out = localStorage.getItem(AK + txt); } catch (e) {} }
+            if (!out) { try { out = await xl(txt, dir); try { localStorage.setItem(AK + txt, out); } catch (e) {} } catch (e) { return; } }
+            done.add(node); applyingA = true; node.parentNode.title = txt; node.data = node.data.replace(txt, out); applyingA = false;
+          }
+        }
+      } finally { busyA = false; }
+    }
+    var ta; new MutationObserver(function () { if (applyingA) return; clearTimeout(ta); ta = setTimeout(runA, 400); }).observe(document.body, { childList: true, subtree: true });
+    setTimeout(runA, 500);
+  })();
 
   var nodes = [], busy = false, stop = false, on = false, CK = "kn_tc:";
   function tdoc() { var f = document.querySelector("iframe"); try { if (viewer && f && f.contentDocument && f.contentDocument.body) return f.contentDocument; } catch (e) {} return document; }
