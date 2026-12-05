@@ -9,6 +9,7 @@
 # the directory listing is only a fallback when the catalog is unreachable.
 # Her dosya indirildikten sonra Kiwix'in yayımladığı .sha256 ile doğrulanır, bozuksa silinir.
 # Each download is verified against the .sha256 Kiwix publishes next to it; a corrupt file is deleted.
+# Eşleşen SHA-256 değeri saklanır. / The matching SHA-256 is saved for offline checks.
 #
 # Kullanım / usage:  sudo ./scripts/download-content.sh [config-dosyası]
 # Ortam / environment:  DEST=/library/zims/content  RESERVE_GB=5 (boş bırakılacak pay / headroom to keep free)
@@ -20,15 +21,26 @@ DEST="${DEST:-/library/zims/content}"
 RESERVE_GB="${RESERVE_GB:-5}"
 BASE=https://download.kiwix.org/zim
 CATALOG_URL="${CATALOG_URL:-https://library.kiwix.org/catalog/v2/entries?count=-1}"
+
+if ! mountpoint -q /library; then
+  if findmnt --fstab --mountpoint /library >/dev/null; then
+    echo "HATA / ERROR: /library için ayarlı disk bağlı değil / the configured disk for /library is not mounted" >&2
+    echo "Diski bağlayıp tekrar çalıştır / mount the disk and retry: sudo mount /library" >&2
+    exit 1
+  fi
+  echo "Uyarı / warning: /library ayrı bir disk değil / is not a separate disk (SD kart dolabilir / SD card may fill up)"
+fi
+
 CAT=$(mktemp)
 trap 'rm -f "$CAT"' EXIT
 
 mkdir -p "$DEST"
-mountpoint -q /library || echo "Uyarı / warning: /library ayrı bir disk değil / is not a separate disk (SD kart dolabilir / SD card may fill up)"
 
 echo ">> Kiwix kataloğu alınıyor / fetching Kiwix catalog"
 if ! curl -fsSL -m 300 "$CATALOG_URL" -o "$CAT"; then
   echo "!! Katalog alınamadı, klasör listesine düşülüyor / catalog unreachable, falling back to directory listings"
+  # CAT boşalınca EXIT trap'i dosyayı silemez, önce sil / once CAT is cleared the EXIT trap can't remove the file
+  rm -f "$CAT"
   CAT=""
 fi
 
@@ -52,6 +64,14 @@ while read -r folder prefix _; do
   if [ -z "$url" ]; then echo "!! $prefix bulunamadı / not found in the Kiwix catalog (ad değişmiş veya kaldırılmış olabilir / name may have changed or been retired)"; failed=1; continue; fi
   latest=$(basename "$url")
 
+  # Eski sürümlerin yarım indirmelerini sil: yeni sürüm çıkınca bunlara devam edilmez, ama yer
+  # kaplar ve aşağıdaki yer kontrolünde dolu sayılır.
+  # Remove unfinished downloads of older versions: they are never resumed once a newer version is
+  # out, but they take up space and count as used in the free-space check below.
+  for part in "$DEST/${prefix}"_[0-9][0-9][0-9][0-9]-[0-9][0-9]*.zim.part; do
+    [ "$part" != "$DEST/$latest.part" ] && [ -f "$part" ] && { echo "-- eski yarım indirme siliniyor / removing stale partial download $part"; rm -f "$part"; }
+  done
+
   if [ -f "$DEST/$latest" ]; then echo "== $latest zaten var / already present"; continue; fi
 
   # Yer kontrolü / free-space check: kalan boyut + pay / remaining bytes + headroom
@@ -71,9 +91,18 @@ while read -r folder prefix _; do
   fi
 
   # SHA-256 doğrulama / verification
-  expected=$(curl -fsSL -m 60 "$url.sha256" 2>/dev/null | awk '{print $1}')
+  checksum_status=0
+  expected=$(curl -fsSL -m 60 "$url.sha256" 2>/dev/null | awk '{print $1}') || checksum_status=$?
+  if [ "$checksum_status" -eq 28 ]; then
+    echo "!! $latest sha256 isteği zaman aşımına uğradı / checksum request timed out for $latest" >&2
+    failed=1; continue
+  fi
   if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
     echo "   Uyarı / warning: $latest için .sha256 yayımlanmamış, doğrulanmadan kabul edildi / no .sha256 published, accepted unverified"
+    if ! rm -f -- "$DEST/$latest.sha256"; then
+      echo "!! Eski SHA-256 kaydı temizlenemedi / could not clear stale SHA-256: $latest" >&2
+      failed=1; continue
+    fi
   else
     echo "   sha256 hesaplanıyor / verifying checksum"
     actual=$(sha256sum "$DEST/$latest.part" | awk '{print $1}')
@@ -82,19 +111,36 @@ while read -r folder prefix _; do
       rm -f "$DEST/$latest.part"; failed=1; continue
     fi
     echo "   sha256 doğru / checksum OK"
+    # Store the publisher's verified checksum before publishing the archive.
+    if ! checksum_tmp=$(mktemp "$DEST/.${latest}.sha256.XXXXXX"); then
+      failed=1; continue
+    fi
+    if ! printf '%s\n' "$expected" > "$checksum_tmp" ||
+       ! chmod 644 "$checksum_tmp" ||
+       ! mv -T -- "$checksum_tmp" "$DEST/$latest.sha256"; then
+      rm -f -- "$checksum_tmp"
+      echo "!! SHA-256 kaydedilemedi / could not save SHA-256: $latest" >&2
+      failed=1; continue
+    fi
   fi
 
-  mv "$DEST/$latest.part" "$DEST/$latest"
+  if ! mv -T -- "$DEST/$latest.part" "$DEST/$latest"; then
+    echo "!! $latest son konumuna taşınamadı / could not move $latest into place" >&2
+    failed=1; continue
+  fi
   echo "OK $latest tamamlandı / done"
   # Eski sürümleri sil / remove older versions of the same ZIM
   for old in "$DEST/${prefix}"_[0-9][0-9][0-9][0-9]-[0-9][0-9]*.zim; do
-    [ "$old" != "$DEST/$latest" ] && [ -f "$old" ] && { echo "-- eski sürüm siliniyor / removing $old"; rm -f "$old"; }
+    [ "$old" != "$DEST/$latest" ] && [ -f "$old" ] && { echo "-- eski sürüm siliniyor / removing $old"; rm -f -- "$old" && rm -f -- "$old.sha256"; }
   done
 done < "$CONF"
 
 echo ">> Kiwix kütüphanesi güncelleniyor / rebuilding Kiwix library"
 if command -v iiab-make-kiwix-lib >/dev/null; then
-  iiab-make-kiwix-lib
+  iiab-make-kiwix-lib || {
+    printf '!! Kiwix kütüphanesi güncellenemedi / Kiwix library rebuild failed (exit %s)\n' "$?" >&2
+    failed=1
+  }
 else
   echo "!! iiab-make-kiwix-lib yok / not found. Internet-in-a-Box kurulu mu? / is Internet-in-a-Box installed?"; failed=1
 fi
