@@ -266,6 +266,15 @@ function showStats(s){
   const up = s.uptime, f = [L("Çalışma: ","Uptime: ") + `${Math.floor(up/86400)}${L("g","d")} ${Math.floor(up%86400/3600)}${L("s","h")} ${Math.floor(up%3600/60)}${L("dk","m")}`, L(`Yük: ${s.load} (${s.cores} çekirdek)`, `Load: ${s.load} (${s.cores} cores)`)];
   if (s.clients !== null) f.push(L("Bağlı cihaz: ","Connected devices: ") + s.clients);
   if (s.throttled !== null) f.push(s.throttled & 0x1 ? L("⚠ Düşük voltaj şu an","⚠ Low voltage right now") : s.throttled & 0x10000 ? L("⚠ Açılıştan beri düşük voltaj oldu","⚠ Low voltage since boot") : L("Güç: sorunsuz","Power: OK"));
+  const pw = s.power;
+  if (pw) {
+    const v = (x, n = 2) => x === null || x === undefined ? "?" : Number(x).toFixed(n) + " V";
+    f.push(L("Çekirdek: ","Core: ") + v(pw.core));
+    if (pw.sdram_c !== null) f.push(`SDRAM: ${v(pw.sdram_c)} / ${v(pw.sdram_i)} / ${v(pw.sdram_p)}`);
+    if (pw.pmic && pw.pmic.ext5v) f.push(L("5V giriş: ","5V input: ") + v(pw.pmic.ext5v));
+    else f.push(L("5V giriş/akım: Pi 4'te ölçülemez","5V input/current: not measurable on a Pi 4"));
+    if (s.throttled !== null && (s.throttled & 0x1)) f.push(L("⚠ Besleme yetersiz: USB disk güç çekiyor olabilir; güçlü adaptör (5V 3A) ya da dışarıdan beslemeli USB hub kullan","⚠ Supply too weak: the USB disk may be drawing too much; use a 5V 3A adapter or a powered USB hub"));
+  }
   $("facts").innerHTML = f.map(t => `<span class="${t.startsWith("⚠") ? "bad" : ""}">${esc(t)}</span>`).join("");
   $("model").textContent = s.model;
   $("sys").hidden = false;

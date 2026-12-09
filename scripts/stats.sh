@@ -39,6 +39,19 @@ while :; do
   if command -v vcgencmd >/dev/null 2>&1; then
     v=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2); [ -n "$v" ] && thr=$((v))
   fi
+  # Güç: çekirdek/SDRAM voltajı. Pi 4'te 5V giriş ve akım ölçülemez (donanımda yok), yalnız düşük voltaj bayrağı var; Pi 5'te PMIC okunur.
+  # Power: core/SDRAM volts. A Pi 4 cannot measure its 5V input or current (no hardware), only the under-voltage flag; a Pi 5 exposes its PMIC.
+  pw=null
+  if command -v vcgencmd >/dev/null 2>&1; then
+    vv(){ vcgencmd measure_volts "$1" 2>/dev/null | sed -n 's/^volt=\([0-9.]*\)V.*/\1/p'; }
+    pc=$(vv core); pq=$(vv sdram_c); pi_=$(vv sdram_i); pp=$(vv sdram_p)
+    pmic=null
+    if adc=$(timeout 3 vcgencmd pmic_read_adc 2>/dev/null) && [ -n "$adc" ]; then
+      e5=$(awk '/EXT5V_V/{v=$NF; gsub(/[^0-9.]/,"",v); print v}' <<<"$adc")
+      [ -n "$e5" ] && pmic="{\"ext5v\":$e5}"
+    fi
+    pw="{\"core\":${pc:-null},\"sdram_c\":${pq:-null},\"sdram_i\":${pi_:-null},\"sdram_p\":${pp:-null},\"pmic\":$pmic}"
+  fi
   clients=null
   ap=$(iw dev 2>/dev/null | awk '$1=="Interface"{i=$2} $1=="type" && $2=="AP"{print i; exit}')
   [ -n "$ap" ] && clients=$(iw dev "$ap" station dump 2>/dev/null | grep -c '^Station')
@@ -86,8 +99,8 @@ while :; do
     case "$b" in "{"*"pct"*"}") bat="$b";; esac
   fi
 
-  printf '{"ts":%s,"model":"%s","cpu":%s,"cores":%s,"freq":%s,"load":%s,"temp":%s,"uptime":%s,"mem":{"total":%s,"avail":%s},"swap":{"total":%s,"free":%s},"disks":[%s],"throttled":%s,"clients":%s,"battery":%s}\n' \
-    "$(date +%s)" "${model//\"/}" "$cpu" "$cores" "$freq" "$load" "$temp" "$up" "$mt" "$ma" "$st" "$sf" "$disks" "$thr" "$clients" "$bat" > "$OUT.tmp"
+  printf '{"ts":%s,"model":"%s","cpu":%s,"cores":%s,"freq":%s,"load":%s,"temp":%s,"uptime":%s,"mem":{"total":%s,"avail":%s},"swap":{"total":%s,"free":%s},"disks":[%s],"throttled":%s,"clients":%s,"battery":%s,"power":%s}\n' \
+    "$(date +%s)" "${model//\"/}" "$cpu" "$cores" "$freq" "$load" "$temp" "$up" "$mt" "$ma" "$st" "$sf" "$disks" "$thr" "$clients" "$bat" "$pw" > "$OUT.tmp"
   chmod 644 "$OUT.tmp"; mv "$OUT.tmp" "$OUT"
   [ -n "${ONCE:-}" ] && exit 0
   sleep 5
