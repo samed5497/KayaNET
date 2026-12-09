@@ -33,6 +33,13 @@
   .meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
   .m .lbl{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:4px}
   .m .lbl b{color:var(--ink);font-weight:600}
+  .m.click{cursor:pointer;border-radius:8px;padding:4px 6px;margin:-4px -6px}.m.click:hover{background:var(--line)}
+  .dt{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+  .dt[hidden]{display:none}
+  .dtb{background:var(--card,#161b22);color:var(--ink);border:1px solid var(--line);border-radius:14px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:18px}
+  .dtb h3{margin:0 0 10px;font-size:18px;display:flex;justify-content:space-between;gap:8px}.dtb h3 button{background:none;border:0;color:var(--mute);font-size:22px;cursor:pointer}
+  .dtb table{width:100%;border-collapse:collapse;font-size:14px}.dtb td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}.dtb td:first-child{color:var(--mute);padding-right:12px;white-space:nowrap}.dtb td:last-child{text-align:right;word-break:break-word}
+  .dtb h4{margin:14px 0 4px;font-size:13px;color:var(--mute);text-transform:uppercase}
   .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
   .bar i{display:block;height:100%;width:0;background:var(--ok);border-radius:99px;transition:width .5s}
   .bar i.w{background:var(--warn)}.bar i.b{background:var(--bad)}
@@ -105,6 +112,8 @@
     <div class="meters" id="meters"></div>
     <div class="facts" id="facts"></div>
   </section>
+
+  <div class="dt" id="dt" hidden><div class="dtb"><h3><span id="dtt"></span><button id="dtx" aria-label="Kapat">×</button></h3><div id="dtc"></div></div></div>
 
   <section class="sys" id="dev" hidden>
     <h2>Bağlı cihazlar <span id="devn"></span></h2>
@@ -253,15 +262,15 @@ fetch("/home/disk.json", {cache:"no-store"}).then(r => r.ok ? r.json() : null).t
 /* Sistem bilgisi: stats.json 5 sn'de bir */
 const fmtMB = m => m >= 1024 ? (m/1024).toFixed(1) + " GB" : m + " MB";
 const lvl = p => p >= 90 ? "b" : p >= 75 ? "w" : "";
-const meter = (l, p, t) => `<div class="m"><div class="lbl"><span>${l}</span><b>${t}</b></div><div class="bar"><i class="${lvl(p)}" style="width:${Math.min(100,p)}%"></i></div></div>`;
+const meter = (l, p, t, k) => `<div class="m${k ? " click" : ""}"${k ? ` data-k="${esc(k)}" title="${esc(L("Ayrıntı için tıkla","Click for details"))}"` : ""}><div class="lbl"><span>${l}</span><b>${t}</b></div><div class="bar"><i class="${lvl(p)}" style="width:${Math.min(100,p)}%"></i></div></div>`;
 function showStats(s){
   LAST_STATS = s;
   const m = [], memUsed = s.mem.total - s.mem.avail;
-  m.push(meter("CPU", s.cpu, s.cpu + "%" + (s.freq ? " · " + s.freq + " MHz" : "")));
-  m.push(meter("RAM", 100*memUsed/s.mem.total, `${fmtMB(memUsed)} / ${fmtMB(s.mem.total)}`));
-  if (s.swap.total) m.push(meter(KN.t("Takas"), 100*(s.swap.total-s.swap.free)/s.swap.total, `${fmtMB(s.swap.total-s.swap.free)} / ${fmtMB(s.swap.total)}`));
-  if (s.temp !== null) m.push(meter(KN.t("Sıcaklık"), s.temp, s.temp + " °C"));
-  for (const d of s.disks) m.push(meter(d.mount === "/" ? "Disk (SD)" : "Disk " + d.mount, 100*d.used/d.total, `${fmtMB(d.used)} / ${fmtMB(d.total)}`));
+  m.push(meter("CPU", s.cpu, s.cpu + "%" + (s.freq ? " · " + s.freq + " MHz" : ""), "cpu"));
+  m.push(meter("RAM", 100*memUsed/s.mem.total, `${fmtMB(memUsed)} / ${fmtMB(s.mem.total)}`, "ram"));
+  if (s.swap.total) m.push(meter(KN.t("Takas"), 100*(s.swap.total-s.swap.free)/s.swap.total, `${fmtMB(s.swap.total-s.swap.free)} / ${fmtMB(s.swap.total)}`, "ram"));
+  if (s.temp !== null) m.push(meter(KN.t("Sıcaklık"), s.temp, s.temp + " °C", "cpu"));
+  for (const d of s.disks) m.push(meter(d.mount === "/" ? "Disk (SD)" : "Disk " + d.mount, 100*d.used/d.total, `${fmtMB(d.used)} / ${fmtMB(d.total)}`, "disk:" + d.mount));
   $("meters").innerHTML = m.join("");
   const up = s.uptime, f = [L("Çalışma: ","Uptime: ") + `${Math.floor(up/86400)}${L("g","d")} ${Math.floor(up%86400/3600)}${L("s","h")} ${Math.floor(up%3600/60)}${L("dk","m")}`, L(`Yük: ${s.load} (${s.cores} çekirdek)`, `Load: ${s.load} (${s.cores} cores)`)];
   if (s.clients !== null) f.push(L("Bağlı cihaz: ","Connected devices: ") + s.clients);
@@ -282,6 +291,51 @@ function showStats(s){
 function pollStats(){
   fetch("/home/stats.json", {cache:"no-store"}).then(r => r.ok ? r.json() : null).then(s => { if (s) showStats(s); }).catch(() => {});
 }
+
+/* Kartlara tıklayınca ayrıntı: details.json (30 sn'de bir yenilenir) */
+const fB = b => b == null ? "?" : b >= 1e12 ? (b/1e12).toFixed(2) + " TB" : b >= 1e9 ? (b/1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b/1e6) + " MB" : Math.round(b/1e3) + " KB";
+const fM = m => m == null ? "?" : fB(m * 1048576);
+const rows = r => "<table>" + r.filter(x => x[1] !== null && x[1] !== undefined && x[1] !== "").map(x => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td></tr>`).join("") + "</table>";
+const thrTxt = t => t == null ? null : [t & 1 ? L("şu an düşük voltaj","under-voltage now") : null, t & 4 ? L("şu an yavaşlatılıyor","throttled now") : null, t & 8 ? L("sıcaklık sınırı","soft temp limit") : null, t & 0x10000 ? L("açılıştan beri düşük voltaj oldu","under-voltage since boot") : null, t & 0x40000 ? L("açılıştan beri yavaşlama oldu","throttled since boot") : null].filter(Boolean).join(", ") || L("sorun yok","none");
+function dtCpu(c, pw){
+  return rows([[L("Cihaz","Device"), c.model], [L("İşlemci","Processor"), `${c.core} · ${c.arch} · ${c.cores} ${L("çekirdek","cores")}`],
+    [L("Hız (şu an)","Clock (now)"), c.freq + " MHz"], [L("Hız aralığı","Clock range"), `${c.fmin}–${c.fmax} MHz (${c.gov})`],
+    [L("Yük 1/5/15 dk","Load 1/5/15 min"), c.load.join(" / ")], [L("Sıcaklık","Temperature"), c.temp.toFixed(1) + " °C"],
+    [L("Güç/yavaşlama","Power/throttling"), thrTxt(c.throttled)], [L("Çekirdek voltajı","Core voltage"), pw && pw.core != null ? pw.core.toFixed(2) + " V" : null],
+    [L("Önbellek","Cache"), `L1d ${c.l1d || "?"}, L2 ${c.l2 || "?"}`]])
+    + `<h4>${esc(L("En çok CPU kullananlar","Top CPU users"))}</h4>` + rows(c.top.map(p => [p.name, p.pct + " %"]));
+}
+function dtRam(m){
+  const used = m.total - m.avail;
+  return rows([[L("Toplam RAM","Total RAM"), fM(m.total)], [L("Kullanılan","Used"), fM(used)], [L("Kullanılabilir","Available"), fM(m.avail)], [L("Önbellek","Cache"), fM(m.cached)],
+    [L("Takas toplam","Swap total"), fM(m.swap_total)], [L("Takas boş","Swap free"), fM(m.swap_free)]])
+    + `<h4>${esc(L("Takas (sanal bellek) alanları","Swap (virtual memory) areas"))}</h4>` + rows(m.swaps.map(w => [`${w.name} (${L("öncelik","prio")} ${w.prio})`, `${fM(w.used)} / ${fM(w.size)}`]))
+    + `<p style="font-size:12px;color:var(--mute)">${esc(L("Hard disk üzerindeki takas yavaştır; RAM dolunca devreye girer, hız değil taşma payı sağlar.","Swap on the hard disk is slow: it is overflow room, not extra speed."))}</p>`
+    + `<h4>${esc(L("En çok RAM kullananlar","Top memory users"))}</h4>` + rows(m.top.map(p => [p.name, fM(p.mb)]));
+}
+function dtDisk(d){
+  const sm = d.smart || {}, io = d.io;
+  return rows([[L("Bağlantı noktası","Mount point"), d.mount], [L("Aygıt","Device"), d.device], [L("Dosya sistemi","Filesystem"), d.fs], [L("Model","Model"), sm.model], [L("Tür","Type"), [sm.form, sm.rpm, d.transport && d.transport.toUpperCase()].filter(Boolean).join(" · ")],
+    [L("Boyut","Size"), fB(d.total)], [L("Kullanılan","Used"), fB(d.used)], [L("Boş","Free"), fB(d.free)], [L("Dosya sayısı (inode) boş","Inodes free"), d.inodes ? `${d.inodes_free} / ${d.inodes}` : null],
+    [L("Bağlama seçenekleri","Mount options"), d.opts],
+    [L("Toplam okunan","Total read"), io && fB(io.read)], [L("Toplam yazılan","Total written"), io && fB(io.write)],
+    [L("SMART sağlık","SMART health"), sm.health], [L("Disk sıcaklığı","Disk temperature"), sm.temp != null ? sm.temp + " °C" : null], [L("Çalışma süresi","Power-on time"), sm.hours != null ? `${sm.hours} ${L("saat","h")} (${Math.round(sm.hours/24)} ${L("gün","d")})` : null],
+    [L("Açma/kapama","Power cycles"), sm.cycles], [L("Yeniden atanan bozuk sektör","Reallocated sectors"), sm.realloc], [L("Bekleyen bozuk sektör","Pending sectors"), sm.pending]]);
+}
+function showDetail(k){
+  fetch("/home/details.json", {cache:"no-store"}).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return;
+    let t, h;
+    if (k === "cpu") { t = L("İşlemci","Processor"); h = dtCpu(d.cpu, LAST_STATS && LAST_STATS.power); }
+    else if (k === "ram") { t = "RAM"; h = dtRam(d.mem); }
+    else { const x = d.disks.find(z => "disk:" + z.mount === k); if (!x) return; t = (x.mount === "/" ? "SD" : "Disk") + " " + x.mount; h = dtDisk(x); }
+    $("dtt").textContent = t; $("dtc").innerHTML = h; $("dt").hidden = false;
+  }).catch(() => {});
+}
+$("meters").addEventListener("click", e => { const m = e.target.closest(".m[data-k]"); if (m) showDetail(m.dataset.k); });
+$("dtx").onclick = () => { $("dt").hidden = true; };
+$("dt").addEventListener("click", e => { if (e.target === $("dt")) $("dt").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("dt").hidden = true; });
 /* Bağlı cihazlar: devices.json */
 function showDevices(d){
   LAST_DEV = d;

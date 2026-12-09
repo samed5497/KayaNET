@@ -9,7 +9,8 @@ LINK="${LINK:-/library/www/html/home/stats.json}"
 LIB="${LIB:-/library}"
 mkdir -p "$OUT_DIR"; chmod 755 "$OUT_DIR"
 OUT="$OUT_DIR/stats.json"
-[ -n "$LINK" ] && [ -d "$(dirname "$LINK")" ] && ln -sfn "$OUT" "$LINK" && ln -sfn "$OUT_DIR/devices.json" "$(dirname "$LINK")/devices.json"
+[ -n "$LINK" ] && [ -d "$(dirname "$LINK")" ] && ln -sfn "$OUT" "$LINK" && ln -sfn "$OUT_DIR/devices.json" "$(dirname "$LINK")/devices.json" && ln -sfn "$OUT_DIR/details.json" "$(dirname "$LINK")/details.json"
+DETAILS_PY="$(cd "$(dirname "$0")" && pwd)/details.py"; tick=0
 
 model=$( [ -r /proc/device-tree/model ] && tr -d '\0' </proc/device-tree/model || echo Linux )
 read -r _ pu pn ps pi pw pq pz _ </proc/stat; pt=$((pu+pn+ps+pi+pw+pq+pz)); pidle=$((pi+pw))
@@ -102,6 +103,9 @@ while :; do
   printf '{"ts":%s,"model":"%s","cpu":%s,"cores":%s,"freq":%s,"load":%s,"temp":%s,"uptime":%s,"mem":{"total":%s,"avail":%s},"swap":{"total":%s,"free":%s},"disks":[%s],"throttled":%s,"clients":%s,"battery":%s,"power":%s}\n' \
     "$(date +%s)" "${model//\"/}" "$cpu" "$cores" "$freq" "$load" "$temp" "$up" "$mt" "$ma" "$st" "$sf" "$disks" "$thr" "$clients" "$bat" "$pw" > "$OUT.tmp"
   chmod 644 "$OUT.tmp"; mv "$OUT.tmp" "$OUT"
+  # Tıklayınca açılan ayrıntılar: 30 sn'de bir (SMART önbellekli) / click-through details every 30 s
+  if [ $((tick % 6)) -eq 0 ] && [ -r "$DETAILS_PY" ]; then timeout 40 python3 "$DETAILS_PY" "$OUT_DIR/details.json" >/dev/null 2>&1 || true; fi
+  tick=$((tick+1))
   [ -n "${ONCE:-}" ] && exit 0
   sleep 5
 done
