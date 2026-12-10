@@ -91,3 +91,19 @@
   new MutationObserver(fill).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ["class", "style"] });
   document.addEventListener("DOMContentLoaded", fill); setTimeout(fill, 1000);
 })();
+
+/* "Yardım İpucu" kapanmazsa (IIAB başlatması yarıda kalırsa) kendiliğinden kapat; tıklayınca da kapanır.
+   Auto-close the "Help Tip" overlay if IIAB's init leaves it open; a click also closes it. */
+(function () {
+  var timer = null;
+  function watch() {
+    var h = document.getElementById("help-tip");
+    if (!h) return;
+    h.addEventListener("click", function () { h.style.display = "none"; });
+    new MutationObserver(function () {
+      if (h.style.display !== "none" && !timer) timer = setTimeout(function () { h.style.display = "none"; timer = null; }, 12000);
+      if (h.style.display === "none") { clearTimeout(timer); timer = null; }
+    }).observe(h, { attributes: true, attributeFilter: ["style"] });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
+})();
