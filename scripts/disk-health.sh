@@ -8,7 +8,7 @@ set -uo pipefail
 
 LIB="${LIB:-/library}"
 WEB="${WEB:-/library/www/html}"
-OUT="$WEB/home/disk.json"
+OUT="${HOME_DIR:-/opt/kayanet-web/home}/disk.json"
 
 [ "$EUID" -eq 0 ] || { echo "sudo ile çalıştır / run with sudo" >&2; exit 1; }
 

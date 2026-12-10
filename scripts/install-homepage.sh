@@ -5,9 +5,10 @@ set -euo pipefail
 
 [ "$EUID" -eq 0 ] || { echo "sudo ile çalıştır / run with sudo" >&2; exit 1; }
 SRC="$(cd "$(dirname "$0")/.." && pwd)/www/home"
-DST=/library/www/html/home
-
-[ -d "$DST" ] || { echo "$DST yok. Önce Internet-in-a-Box'ı kur / install Internet-in-a-Box first" >&2; exit 1; }
+# Arayüz SD kartta durur (disk kapalıyken de açılır); nginx /home/ yolunu buradan sunar (install-bridges.sh).
+# The UI lives on the SD card so it works with the disk parked; nginx serves /home/ from here (install-bridges.sh).
+DST=/opt/kayanet-web/home
+mkdir -p "$DST"
 
 if [ -f "$DST/index.html" ] && [ ! -f "$DST/index.html.iiab-original" ]; then
   cp "$DST/index.html" "$DST/index.html.iiab-original"

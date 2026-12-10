@@ -2,10 +2,10 @@
 # Sistem bilgisini (RAM, CPU, sıcaklık, disk, güç) her 5 sn'de bir stats.json'a yazar; ana sayfa okur.
 # Writes system stats (RAM, CPU, temp, disk, power) to stats.json every 5 s; the homepage reads it.
 # JSON /run altında (RAM'de) tutulur, SD karta yazılmaz / kept in /run (RAM), no SD wear.
-# Ortam / environment:  OUT_DIR=/run/has-stats  LINK=/library/www/html/home/stats.json  ONCE=1 (tek sefer / once)
+# Ortam / environment:  OUT_DIR=/run/has-stats  LINK=/opt/kayanet-web/home/stats.json  ONCE=1 (tek sefer / once)
 set -uo pipefail
 OUT_DIR="${OUT_DIR:-/run/has-stats}"
-LINK="${LINK:-/library/www/html/home/stats.json}"
+LINK="${LINK:-/opt/kayanet-web/home/stats.json}"
 LIB="${LIB:-/library}"
 mkdir -p "$OUT_DIR"; chmod 755 "$OUT_DIR"
 OUT="$OUT_DIR/stats.json"

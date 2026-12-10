@@ -14,6 +14,19 @@ location /kn-store/ {
     proxy_read_timeout 300s;
     client_max_body_size 64k;
 }
+# Arayüz SD kartta (/opt/kayanet-web), disk kapalıyken de açılır
+location = / { return 302 /home/; }
+location = /home { return 301 /home/; }
+location /home/ {
+    alias /opt/kayanet-web/home/;
+    index index.html;
+}
+# Diske bağlı içerik (Kiwix, Calibre, harita) kapalı diskte yanıt vermezse anlaşılır sayfa göster
+error_page 502 504 = /home/disk-kapali.html;
+# Disk bağlı değilken (/library/zims yok) diske bağlı adresler aynı sayfaya gider
+if (!-d /library/zims) {
+    rewrite ^/(kiwix|maps|books|libros|livres|library|code|sugarizer|matomo)(/.*)?$ /home/disk-kapali.html last;
+}
 location /kn-ask/ {
     proxy_pass http://127.0.0.1:8081/;
     proxy_http_version 1.1;

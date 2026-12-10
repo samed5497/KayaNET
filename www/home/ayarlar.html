@@ -63,9 +63,10 @@
   <div class="box">
     <div class="row">
       <button class="btn r" id="dpark">Diski güvenle kapat</button>
+      <button class="btn g" id="dopen" hidden>Diski aç</button>
       <label class="sub" style="margin:0"><input type="checkbox" id="dauto"> Düşük voltajda otomatik kapat</label>
     </div>
-    <p class="sub" style="margin:8px 0 0">Güç kaynağı zayıfken (düşük voltaj uyarısı) disk bozulabilir. Kapatınca içerikler, kütüphane ve haritalar kullanılamaz; cihaz açık kalır. Diski geri açmak için bu sayfa yerine açılan "Disk kapalı" sayfasındaki düğmeyi kullan. <span id="dst"></span></p>
+    <p class="sub" style="margin:8px 0 0">Güç kaynağı zayıfken (düşük voltaj uyarısı) disk bozulabilir. Kapatınca içerikler, kütüphane ve haritalar kullanılamaz; cihaz açık kalır. Disk kapalıyken bu sayfa ve ana sayfa yine açılır; "Diski aç" düğmesiyle geri açarsın. <span id="dst"></span></p>
   </div>
 
   <h3>VPN (Tailscale)</h3>
@@ -122,8 +123,9 @@ $("reboot").onclick = () => { if (confirm(L("Cihaz yeniden başlatılsın mı?",
 $("off").onclick = () => { if (confirm(L("Cihaz KAPATILSIN mı?","Power OFF the device?"))) call("/system", {action:"poweroff"}).then(ok => ok && ($("msg").textContent = L("Kapanıyor.","Shutting down."))); };
 $("setpin").onclick = async () => { if (await call("/setpin", {new:$("npin").value})) { $("pin").value = $("npin").value; $("npin").value = ""; } };
 function pwr(){ fetch(API + "/power", {cache:"no-store"}).then(r => r.json()).then(p => {
-  $("dauto").checked = p.auto; $("dst").textContent = p.undervoltage ? L("Şu an düşük voltaj var.","Under-voltage right now.") : L("Şu an voltaj sorunu yok.","No under-voltage right now."); }).catch(() => {}); }
+  $("dauto").checked = p.auto; $("dpark").hidden = p.parked; $("dopen").hidden = !p.parked; $("dst").textContent = p.undervoltage ? L("Şu an düşük voltaj var.","Under-voltage right now.") : L("Şu an voltaj sorunu yok.","No under-voltage right now."); }).catch(() => {}); }
 $("dauto").onchange = () => call("/power", {action: $("dauto").checked ? "auto_on" : "auto_off"}).then(pwr);
+$("dopen").onclick = () => call("/power", {action:"on"}).then(ok => ok && ($("msg").textContent = L("Disk açılıyor, 30–60 sn sürebilir.","Turning the disk on, this can take 30-60 s.")));
 $("dpark").onclick = () => { if (confirm(L("Disk kapatılsın mı? İçerikler geri açılana kadar kullanılamaz.","Park the disk? Content will be unavailable until re-enabled."))) call("/power", {action:"off"}).then(ok => ok && ($("msg").textContent = L("Kapatılıyor; 20–30 sn sonra sayfa 'Disk kapalı' olur.","Parking; the page becomes 'Disk parked' in 20-30 s."))); };
 function vpn(){ fetch(API + "/vpn", {cache:"no-store"}).then(r => r.json()).then(v => {
   if (!v.installed) { $("vpnst").textContent = L("Tailscale kurulu değil.","Tailscale is not installed."); $("vpnrow").hidden = true; return; }
@@ -145,7 +147,7 @@ function stat(){ fetch(API + "/status", {cache:"no-store"}).then(r => r.json()).
   $("stat").innerHTML = `<span class="pill ${s.internet ? "ok" : "bad"}">${s.internet ? L("İnternet var","Internet OK") : L("İnternet yok","No internet")}</span><span class="pill">${L("Boş alan","Free space")}: ${(s.free_mb/1024).toFixed(1)} GB</span><span class="pill">${L("Yüklü içerik","Installed")}: ${s.installed.length}</span>`;
 }).catch(() => { $("stat").textContent = L("Servis çalışmıyor.","Service not running."); }); }
 KN.init({ base:"tr", dict:"/home/i18n/home-en.json", titleOf: l => l === "en" ? "KayaNET · Settings" : "KayaNET · Ayarlar", onChange: stat });
-stat(); pwr(); swp(); vpn(); setInterval(() => { if (!document.hidden) vpn(); }, 8000);
+stat(); pwr(); swp(); vpn(); setInterval(() => { if (!document.hidden) { vpn(); pwr(); } }, 8000);
 </script>
 </body>
 </html>

@@ -150,15 +150,38 @@
   .meters{grid-template-columns:1fr}
   .devs{grid-template-columns:1fr}
   @media (max-width:760px){.topin{padding-right:120px;gap:8px}.top .brand{font-size:20px}.hero{padding-top:28px}.tbtn span.t{display:none}}
+
+  .mbtn{display:none}
+  .tools #kn-bar,.tools #kn-lang{position:static!important;top:auto!important;right:auto!important;display:flex}
+  .tools #kn-bar span,.tools #kn-bar button,.tools #kn-lang{box-shadow:none!important;border:1px solid var(--line)}
+  .tools #kn-bar button{height:36px;width:36px;background:var(--card)!important;color:var(--ink)}
+  .tools #kn-lang{height:36px;border-radius:12px!important;overflow:hidden}
+  .topin{padding-right:0!important}
+  .tools{align-items:center}
+  @media (max-width:760px){
+    .topin{gap:6px;height:58px}
+    .top .brand{font-size:19px}
+    .top nav{display:none;position:absolute;left:0;right:0;top:58px;flex-direction:column;gap:2px;padding:10px 14px 14px;background:var(--card);border-bottom:1px solid var(--line);box-shadow:0 14px 30px rgba(0,0,0,.3);overflow:visible}
+    .top.open nav{display:flex}
+    .top nav a{padding:12px 14px;font-size:16px}
+    .tools{margin-left:auto;gap:5px}
+    .mbtn{display:flex}
+    .tbtn{padding:7px 9px}
+    #drawer{top:58px}
+    .chips{top:58px}
+  }
+  #notes .note button.go{margin-left:auto;flex:none;font:inherit;font-weight:700;border:0;border-radius:10px;background:var(--acc);color:#fff;padding:8px 14px;cursor:pointer}
+  .card.parked{opacity:.5}
 </style>
 </head>
 <body>
 <header class="top"><div class="topin">
   <a href="/home/" class="brand">Kaya<b>NET</b></a>
   <nav><a href="/home/acil.html" class="acil">Acil Durum</a><a href="/kiwix/">Kütüphane</a><a href="/maps">Haritalar</a><a href="/home/icerik.html">İçerik Ekle</a><a href="/home/ayarlar.html">Ayarlar</a><a href="/admin">Yönetim</a></nav>
-  <div class="tools">
+  <div class="tools" id="tools">
     <button class="tbtn" id="bell" aria-label="Bildirimler">🔔<i class="bn" id="bn" hidden></i></button>
-    <button class="tbtn" id="pbtn" aria-label="Panel">☰ <span class="t" data-kn-skip id="pbl">Panel</span></button>
+    <button class="tbtn" id="pbtn" aria-label="Panel">▤ <span class="t" data-kn-skip id="pbl">Panel</span></button>
+    <button class="tbtn mbtn" id="mbtn" aria-label="Menü" aria-expanded="false">☰</button>
   </div>
 </div></header>
 <div class="wrap">
@@ -251,6 +274,7 @@
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const $ = id => document.getElementById(id);
+let PARKED = false, POWER = null, POWER_SEEN = false;
 let ITEMS = [], filter = "", CATLIST = [], LAST_STATS = null, LAST_DEV = null;
 const L = (tr, en) => KN.lang === "en" ? en : tr;
 
@@ -310,7 +334,7 @@ function draw(){
     const tags = [i.lang && i.lang !== "—" ? `<span>${esc(i.lang)}</span>` : "", i.size && i.size !== "—" ? `<span class="g">${esc(i.size)}</span>` : "",
       i.status ? `<span class="g">${esc(i.status)}</span>` : ""].join("");
     const inner = `<div class="n">${esc(KN.t(i.name))}</div><div class="d">${esc(KN.t(i.desc))}</div><div class="tags">${tags}</div>`;
-    html += i.url ? `<a class="card" href="${esc(i.url)}">${inner}</a>` : `<div class="card off" data-off="${esc(L("yüklenmedi","not installed"))}">${inner}</div>`;
+    html += i.url && (!PARKED || i.url.startsWith("/home/")) ? `<a class="card" href="${esc(i.url)}">${inner}</a>` : `<div class="card off" data-off="${esc(PARKED ? L("disk kapalı","disk off") : L("yüklenmedi","not installed"))}">${inner}</div>`;
   }
   if (last) html += "</div>";
   $("list").innerHTML = html || `<div class="empty">${esc(KN.t("Sonuç yok."))}</div>`;
@@ -443,9 +467,10 @@ function notes(){
 }
 function renderNotes(){
   const all = notes(), dis = getDis(), now = Date.now();
-  const hidden = all.filter(x => dis[x.id] && now - dis[x.id] < 6 * 3600e3), act = all.filter(x => !hidden.includes(x));
-  const card = (x, h) => `<div class="note ${x.lv}"><div><b>${esc(x.t)}</b>${esc(x.x)}</div>${h ? "" : `<button class="x" data-id="${esc(x.id)}" aria-label="${esc(L("Gizle","Hide"))}" title="${esc(L("6 saat gizle","Hide for 6 hours"))}">✕</button>`}</div>`;
-  $("notes").innerHTML = act.filter(x => x.lv === "bad").slice(0, 2).map(x => card(x)).join("");
+  if (PARKED) all.unshift({id:"parked", lv:"warn", t:L("Disk kapalı","Disk is off"), x:L("Kütüphane, haritalar ve diskteki içerikler şu an kullanılamıyor. Arayüz ve ayarlar çalışır.","The library, maps and other disk content are unavailable. The interface and settings work."), act:true});
+  const hidden = all.filter(x => !x.act && dis[x.id] && now - dis[x.id] < 6 * 3600e3), act = all.filter(x => !hidden.includes(x));
+  const card = (x, h) => `<div class="note ${x.lv}"><div><b>${esc(x.t)}</b>${esc(x.x)}</div>${x.act ? `<button class="go" data-act="open">${esc(L("Diski aç","Turn disk on"))}</button>` : h ? "" : `<button class="x" data-id="${esc(x.id)}" aria-label="${esc(L("Gizle","Hide"))}" title="${esc(L("6 saat gizle","Hide for 6 hours"))}">✕</button>`}</div>`;
+  $("notes").innerHTML = act.filter(x => x.lv === "bad" || x.act).slice(0, 2).map(x => card(x)).join("");
   $("nlist").innerHTML = (act.length ? act.map(x => card(x)).join("") : `<div class="empty">${esc(L("Yeni bildirim yok. Her şey yolunda.","No new notifications. All good."))}</div>`)
     + (SHOW_HIDDEN ? hidden.map(x => card(x, true)).join("") : "");
   $("nrest").innerHTML = hidden.length ? `<button id="shid">${esc(SHOW_HIDDEN ? L("Gizlenenleri sakla","Hide dismissed") : L(`Gizlenenleri göster (${hidden.length})`, `Show dismissed (${hidden.length})`))}</button>${hidden.length ? ` · <button id="rall">${esc(L("Hepsini geri getir","Restore all"))}</button>` : ""}` : "";
@@ -490,6 +515,32 @@ applyAdmin(); KN.listeners.push(applyAdmin);
   $("sugg").onclick = e => { const b = e.target.closest("button"); if (b) { $("q").value = b.textContent; $("search").requestSubmit ? $("search").requestSubmit() : $("search").submit(); } };
 })();
 renderNotes();
+
+/* Mobil menü + tema/dil düğmeleri başlığa taşınır */
+$("mbtn").onclick = () => { const t = document.querySelector(".top"); const o = t.classList.toggle("open"); $("mbtn").setAttribute("aria-expanded", o); };
+document.querySelector(".top nav").addEventListener("click", e => { if (e.target.closest("a")) document.querySelector(".top").classList.remove("open"); });
+(function mv(n){
+  const tools = $("tools"), b = document.getElementById("kn-bar"), l = document.getElementById("kn-lang");
+  if (b && l) { tools.insertBefore(l, tools.firstChild); tools.insertBefore(b, tools.firstChild); return; }
+  if (n < 40) setTimeout(() => mv(n + 1), 150);
+})(0);
+
+/* Disk durumu: kapalıyken arayüz açık kalır, yalnız diskteki içerikler kapalı görünür */
+function powerPoll(){
+  return fetch("/kn-store/power", {cache:"no-store"}).then(r => r.json()).then(p => {
+    const was = PARKED; POWER = p; PARKED = !!p.parked;
+    if (POWER_SEEN && was !== PARKED) { location.reload(); return; }
+    POWER_SEEN = true; renderNotes();
+  }).catch(() => { POWER_SEEN = true; });
+}
+function openDisk(){
+  const pin = prompt(L("Diski açmak için yönetici şifresi:", "Admin password to turn the disk on:")); if (!pin) return;
+  fetch("/kn-store/power", {method:"POST", body: JSON.stringify({pin, action:"on"})}).then(r => r.json().then(j => ({ok:r.ok, j}))).then(({ok, j}) => {
+    if (!ok) { alert(j.error || L("Hata", "Error")); return; }
+    $("notes").innerHTML = `<div class="note warn"><div><b>${esc(L("Disk açılıyor…","Turning the disk on…"))}</b>${esc(L("30–60 saniye sürebilir; sayfa kendiliğinden yenilenir.","This can take 30-60 seconds; the page refreshes by itself."))}</div></div>`;
+  }).catch(() => alert(L("Servise ulaşılamadı.", "Service unreachable.")));
+}
+document.addEventListener("click", e => { if (e.target.closest(".go[data-act=open]")) openDisk(); });
 /* Bağlı cihazlar: devices.json */
 function showDevices(d){
   LAST_DEV = d;
@@ -600,7 +651,8 @@ KN.init({ base:"tr", dict:"/home/i18n/home-en.json", titleOf: () => "KayaNET", o
   if (CATLIST.length) { drawChips(); draw(); }
   showNow(); if (LAST_STATS) showStats(LAST_STATS); if (LAST_DEV) showDevices(LAST_DEV);
 }});
-loadBooks().then(build);
+powerPoll().then(() => PARKED ? build([]) : loadBooks().then(build));
+setInterval(() => { if (!document.hidden) powerPoll(); }, 6000);
 </script>
 </body>
 </html>

@@ -8,7 +8,7 @@ set -euo pipefail
 
 [ "$EUID" -eq 0 ] || { echo "sudo ile çalıştır / run with sudo" >&2; exit 1; }
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-DST=/library/www/html/home
+DST=/opt/kayanet-web/home
 CONF_NAME=kayanet-admin.conf
 
 # IIAB'nin admin nginx dosyasını bul (aynı klasöre yazacağız)

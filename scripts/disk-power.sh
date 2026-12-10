@@ -17,7 +17,6 @@ BUSID_FILE=$STATE_DIR/disk-usb-busid
 RUN=/run/kayanet; mkdir -p "$RUN" "$STATE_DIR"
 PAUSE=$RUN/guard-pause-until
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-FALLBACK_SRC="${FALLBACK_SRC:-$REPO/www/home/disk-kapali.html}"
 # Durdurma sırası / stop order (başlatma tersine / start in reverse)
 SERVICES="kayanet-ask kayanet-llm kayanet-translate php8.4-fpm mariadb kiwix-serve calibre-web transmission-daemon mongodb"
 log(){ echo "[$(date +%T)] $*"; logger -t kayanet-disk-power "$*" 2>/dev/null || true; }
@@ -25,18 +24,10 @@ die(){ log "HATA / ERROR: $*"; exit 1; }
 [ "$EUID" -eq 0 ] || die "sudo ile çalıştır / run with sudo"
 ismounted(){ mountpoint -q "$LIB"; }
 
-write_fallback(){
-  # Disk ayrıkken nginx'in göstereceği sayfa: bağlama noktasının altına (SD) yazılır, disk bağlanınca gizlenir.
-  # The page nginx serves while the disk is parked: written under the mount point (on the SD), hidden once mounted.
-  ismounted && return 0
-  [ -r "$FALLBACK_SRC" ] || return 0
-  mkdir -p "$LIB/www/html/home"
-  cp "$FALLBACK_SRC" "$LIB/www/html/index.html"
-  cp "$FALLBACK_SRC" "$LIB/www/html/home/index.html"
-}
+# Arayüz SD kartta, disk kapalıyken de açık kalır; özel sayfa yazmaya gerek yok.
 
 cmd_off(){
-  ismounted || { log "disk zaten kapalı / already parked"; touch "$FLAG"; write_fallback; return 0; }
+  ismounted || { log "disk zaten kapalı / already parked"; touch "$FLAG"; return 0; }
   src=$(findmnt -no SOURCE "$LIB"); base=$(lsblk -no PKNAME "$src" | head -1)
   [ -n "$base" ] || die "disk bulunamadı / disk not found"
   # USB yolunu kaydet (yeniden açmak için) / remember the USB bus id (to re-attach)
@@ -63,7 +54,6 @@ cmd_off(){
   touch "$FLAG"
   echo 1 > "/sys/block/$base/device/delete" 2>/dev/null     # çekirdek diske STOP gönderir, motor durur / kernel sends STOP, motor spins down
   sleep 1
-  write_fallback
   log "disk kapalı / parked. Açmak için / to re-enable: disk-power.sh on"
 }
 
