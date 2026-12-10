@@ -68,6 +68,21 @@
     <p class="sub" style="margin:8px 0 0">Güç kaynağı zayıfken (düşük voltaj uyarısı) disk bozulabilir. Kapatınca içerikler, kütüphane ve haritalar kullanılamaz; cihaz açık kalır. Diski geri açmak için bu sayfa yerine açılan "Disk kapalı" sayfasındaki düğmeyi kullan. <span id="dst"></span></p>
   </div>
 
+  <h3>VPN (Tailscale)</h3>
+  <div class="box">
+    <div id="vpnst" class="sub" style="margin:0 0 8px"></div>
+    <div class="row" id="vpnrow">
+      <input type="password" id="vpnkey" placeholder="Yetki anahtarı (tskey-...) isteğe bağlı" style="min-width:260px" autocomplete="off">
+      <button class="btn g" id="vpnup">Bağlan</button>
+      <button class="btn g" id="vpnlogin">Giriş bağlantısı al</button>
+      <button class="btn g" id="vpndown">Kes</button>
+      <button class="btn r" id="vpnout">Hesaptan çıkar</button>
+    </div>
+    <div id="vpnlink" class="sub" style="margin:8px 0 0"></div>
+    <div id="vpnpeers" class="sub" style="margin:8px 0 0"></div>
+    <p class="sub" style="margin:8px 0 0">VPN ile KayaNET'e dünyanın her yerinden ve kendi cihazların arasında güvenli ulaşırsın (internet gerekir). Tailscale hesabı ücretsizdir. Yetki anahtarı yoksa "Giriş bağlantısı al"a bas, çıkan bağlantıyı aç, hesabınla onayla. Bağlanınca bu sayfaya <b>http://&lt;VPN adresi&gt;/</b> ile her yerden girilir; Yönetici şifresi her zaman gerekir.</p>
+  </div>
+
   <h3>Sanal bellek (takas)</h3>
   <div class="box">
     <div class="row">
@@ -94,6 +109,7 @@
 <script>
 const API = "/kn-store";
 const $ = id => document.getElementById(id);
+const esc = x => String(x).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const L = (tr, en) => KN.lang === "en" ? en : tr;
 async function call(path, body){
   try {
@@ -109,6 +125,17 @@ function pwr(){ fetch(API + "/power", {cache:"no-store"}).then(r => r.json()).th
   $("dauto").checked = p.auto; $("dst").textContent = p.undervoltage ? L("Şu an düşük voltaj var.","Under-voltage right now.") : L("Şu an voltaj sorunu yok.","No under-voltage right now."); }).catch(() => {}); }
 $("dauto").onchange = () => call("/power", {action: $("dauto").checked ? "auto_on" : "auto_off"}).then(pwr);
 $("dpark").onclick = () => { if (confirm(L("Disk kapatılsın mı? İçerikler geri açılana kadar kullanılamaz.","Park the disk? Content will be unavailable until re-enabled."))) call("/power", {action:"off"}).then(ok => ok && ($("msg").textContent = L("Kapatılıyor; 20–30 sn sonra sayfa 'Disk kapalı' olur.","Parking; the page becomes 'Disk parked' in 20-30 s."))); };
+function vpn(){ fetch(API + "/vpn", {cache:"no-store"}).then(r => r.json()).then(v => {
+  if (!v.installed) { $("vpnst").textContent = L("Tailscale kurulu değil.","Tailscale is not installed."); $("vpnrow").hidden = true; return; }
+  const run = v.state === "Running";
+  $("vpnst").innerHTML = run ? `<b style="color:var(--ok,#3fb950)">${L("Bağlı","Connected")}</b> · ${esc(v.ips.join(" · "))} · ${esc(v.dns || v.name)}${v.tailnet ? " · " + esc(v.tailnet) : ""}` : v.state === "NeedsLogin" ? L("Giriş gerekiyor (bağlı değil).","Login needed (not connected).") : L("Kapalı","Off") + (v.state ? " (" + esc(v.state) + ")" : "");
+  $("vpnlink").innerHTML = v.auth_url ? L("Girişi tamamlamak için aç: ","Open to finish login: ") + `<a href="${esc(v.auth_url)}" target="_blank" rel="noopener">${esc(v.auth_url)}</a>` : "";
+  $("vpnpeers").innerHTML = run && v.peers.length ? L("Ağdaki cihazlar: ","Devices on your network: ") + v.peers.map(p => `${p.online ? "●" : "○"} ${esc(p.name)} ${esc(p.ip)}`).join(" · ") : ""; }).catch(() => {}); }
+const vcall = (b) => { $("vpnst").textContent = L("İşleniyor…","Working…"); call("/vpn", b).then(() => { $("vpnkey").value = ""; vpn(); }); };
+$("vpnup").onclick = () => vcall({action:"up", authkey: $("vpnkey").value});
+$("vpnlogin").onclick = () => vcall({action:"login"});
+$("vpndown").onclick = () => vcall({action:"down"});
+$("vpnout").onclick = () => { if (confirm(L("Bu cihaz Tailscale hesabından çıkarılsın mı?","Log this device out of Tailscale?"))) vcall({action:"logout"}); };
 function swp(){ fetch(API + "/swap", {cache:"no-store"}).then(r => r.json()).then(w => {
   const near = (sel, v) => { let best = sel.options[0]; for (const o of sel.options) if (Math.abs(o.value - v) < Math.abs(best.value - v)) best = o; sel.value = best.value; };
   near($("swsd"), w.sd_mb); near($("swdk"), w.disk_mb);
@@ -118,7 +145,7 @@ function stat(){ fetch(API + "/status", {cache:"no-store"}).then(r => r.json()).
   $("stat").innerHTML = `<span class="pill ${s.internet ? "ok" : "bad"}">${s.internet ? L("İnternet var","Internet OK") : L("İnternet yok","No internet")}</span><span class="pill">${L("Boş alan","Free space")}: ${(s.free_mb/1024).toFixed(1)} GB</span><span class="pill">${L("Yüklü içerik","Installed")}: ${s.installed.length}</span>`;
 }).catch(() => { $("stat").textContent = L("Servis çalışmıyor.","Service not running."); }); }
 KN.init({ base:"tr", dict:"/home/i18n/home-en.json", titleOf: l => l === "en" ? "KayaNET · Settings" : "KayaNET · Ayarlar", onChange: stat });
-stat(); pwr(); swp();
+stat(); pwr(); swp(); vpn(); setInterval(() => { if (!document.hidden) vpn(); }, 8000);
 </script>
 </body>
 </html>

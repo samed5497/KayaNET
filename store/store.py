@@ -68,6 +68,19 @@ def power_state():
     try: auto = "AUTO=off" not in open(GUARD_CONF).read()
     except OSError: pass
     return {"parked": parked, "undervoltage": uv, "auto": auto, "busy": POWER["busy"], "msg": POWER["msg"]}
+def ts(*args, t=30):
+    return subprocess.run(["tailscale", *args], capture_output=True, text=True, timeout=t)
+def vpn_status():
+    try:
+        d = json.loads(ts("status", "--json", t=8).stdout)
+    except Exception:
+        return {"installed": False}
+    me = d.get("Self") or {}
+    peers = [{"name": (p.get("HostName") or ""), "ip": (p.get("TailscaleIPs") or [""])[0], "online": bool(p.get("Online"))} for p in (d.get("Peer") or {}).values()]
+    ips = d.get("TailscaleIPs") or me.get("TailscaleIPs") or []
+    return {"installed": True, "state": d.get("BackendState"), "auth_url": d.get("AuthURL") or "", "ips": ips,
+            "name": me.get("HostName") or "", "dns": (me.get("DNSName") or "").rstrip("."), "tailnet": (d.get("CurrentTailnet") or {}).get("Name", ""),
+            "peers": sorted(peers, key=lambda x: (not x["online"], x["name"]))[:30], "health": d.get("Health") or []}
 def run_power(act):
     POWER.update(busy=True, msg="")
     try:
@@ -106,6 +119,7 @@ class H(BaseHTTPRequestHandler):
             du = shutil.disk_usage(DEST if os.path.isdir(DEST) else "/")
             return self._json(200, {"internet": internet(), "free_mb": du.free // 2**20, "installed": installed(), "job": JOB})
         if self.path.startswith("/power"): return self._json(200, power_state())
+        if self.path.startswith("/vpn"): return self._json(200, vpn_status())
         if self.path.startswith("/swap"):
             r = subprocess.run([os.path.join(REPO, "scripts", "swap-set.sh"), "status"], capture_output=True, text=True, timeout=20)
             try: return self._json(200, json.loads(r.stdout))
@@ -137,6 +151,29 @@ class H(BaseHTTPRequestHandler):
             if r.returncode != 0: return self._json(400, {"error": (r.stderr.strip().splitlines() or ["hata"])[-1][:200]})
             try: return self._json(200, json.loads(r.stdout.strip().splitlines()[-1]))
             except Exception: return self._json(200, {"ok": True})
+        if self.path.startswith("/vpn"):
+            act = d.get("action")
+            base = ["--hostname=kayanet", "--accept-dns=false", "--accept-routes=false"]
+            try:
+                if act == "up":
+                    key = str(d.get("authkey", "")).strip()
+                    args = ["up", *base, "--timeout=20s"]
+                    if key:
+                        if not re.fullmatch(r"tskey-[A-Za-z0-9_-]{8,200}", key): return self._json(400, {"error": "Anahtar biçimi geçersiz (tskey-... olmalı)"})
+                        args.append("--authkey=" + key)
+                    r = ts(*args, t=40)
+                    st = vpn_status()
+                    if r.returncode != 0 and st.get("state") != "Running" and not st.get("auth_url"):
+                        return self._json(400, {"error": (r.stderr.strip().splitlines() or ["bağlanamadı"])[-1][:200]})
+                    return self._json(200, st)
+                if act == "login":
+                    ts("login", *base, "--timeout=8s", t=20)
+                    return self._json(200, vpn_status())
+                if act == "down": ts("down"); return self._json(200, vpn_status())
+                if act == "logout": ts("logout"); return self._json(200, vpn_status())
+            except Exception as e:
+                return self._json(500, {"error": "Tailscale çalışmıyor: " + str(e)[:100]})
+            return self._json(400, {"error": "bilinmeyen işlem"})
         if self.path.startswith("/power"):
             act = d.get("action")
             if act in ("auto_on", "auto_off"):
