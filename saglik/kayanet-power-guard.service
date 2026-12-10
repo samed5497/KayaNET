@@ -1,0 +1,11 @@
+[Unit]
+Description=KayaNET: düşük voltaj koruması (diski güvenle kapatır) / under-voltage disk guard
+After=local-fs.target
+
+[Service]
+ExecStart=@REPO@/scripts/power-guard.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

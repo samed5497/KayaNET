@@ -59,6 +59,15 @@
     <span class="sub" style="margin:0">Kapatmadan önce kimsenin kullanmadığından emin ol. Tekrar açmak için güç kaynağını çıkarıp tak.</span>
   </div>
 
+  <h3>Depolama diski gücü</h3>
+  <div class="box">
+    <div class="row">
+      <button class="btn r" id="dpark">Diski güvenle kapat</button>
+      <label class="sub" style="margin:0"><input type="checkbox" id="dauto"> Düşük voltajda otomatik kapat</label>
+    </div>
+    <p class="sub" style="margin:8px 0 0">Güç kaynağı zayıfken (düşük voltaj uyarısı) disk bozulabilir. Kapatınca içerikler, kütüphane ve haritalar kullanılamaz; cihaz açık kalır. Diski geri açmak için bu sayfa yerine açılan "Disk kapalı" sayfasındaki düğmeyi kullan. <span id="dst"></span></p>
+  </div>
+
   <h3>PIN değiştir</h3>
   <div class="box row">
     <input type="password" id="npin" placeholder="Yeni PIN (4-12 rakam)" inputmode="numeric" autocomplete="off">
@@ -85,11 +94,15 @@ async function call(path, body){
 $("reboot").onclick = () => { if (confirm(L("Cihaz yeniden başlatılsın mı?","Reboot the device?"))) call("/system", {action:"reboot"}).then(ok => ok && ($("msg").textContent = L("Yeniden başlıyor, 1-2 dk sonra sayfayı yenile.","Rebooting, refresh in 1-2 minutes."))); };
 $("off").onclick = () => { if (confirm(L("Cihaz KAPATILSIN mı?","Power OFF the device?"))) call("/system", {action:"poweroff"}).then(ok => ok && ($("msg").textContent = L("Kapanıyor.","Shutting down."))); };
 $("setpin").onclick = async () => { if (await call("/setpin", {new:$("npin").value})) { $("pin").value = $("npin").value; $("npin").value = ""; } };
+function pwr(){ fetch(API + "/power", {cache:"no-store"}).then(r => r.json()).then(p => {
+  $("dauto").checked = p.auto; $("dst").textContent = p.undervoltage ? L("Şu an düşük voltaj var.","Under-voltage right now.") : L("Şu an voltaj sorunu yok.","No under-voltage right now."); }).catch(() => {}); }
+$("dauto").onchange = () => call("/power", {action: $("dauto").checked ? "auto_on" : "auto_off"}).then(pwr);
+$("dpark").onclick = () => { if (confirm(L("Disk kapatılsın mı? İçerikler geri açılana kadar kullanılamaz.","Park the disk? Content will be unavailable until re-enabled."))) call("/power", {action:"off"}).then(ok => ok && ($("msg").textContent = L("Kapatılıyor; 20–30 sn sonra sayfa 'Disk kapalı' olur.","Parking; the page becomes 'Disk parked' in 20-30 s."))); };
 function stat(){ fetch(API + "/status", {cache:"no-store"}).then(r => r.json()).then(s => {
   $("stat").innerHTML = `<span class="pill ${s.internet ? "ok" : "bad"}">${s.internet ? L("İnternet var","Internet OK") : L("İnternet yok","No internet")}</span><span class="pill">${L("Boş alan","Free space")}: ${(s.free_mb/1024).toFixed(1)} GB</span><span class="pill">${L("Yüklü içerik","Installed")}: ${s.installed.length}</span>`;
 }).catch(() => { $("stat").textContent = L("Servis çalışmıyor.","Service not running."); }); }
 KN.init({ base:"tr", dict:"/home/i18n/home-en.json", titleOf: l => l === "en" ? "KayaNET · Settings" : "KayaNET · Ayarlar", onChange: stat });
-stat();
+stat(); pwr();
 </script>
 </body>
 </html>

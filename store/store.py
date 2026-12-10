@@ -55,6 +55,27 @@ def check_pin(ip, pin):
     else: FAILS[ip] = (FAILS.get(ip, (0, 0))[0] + 1, time.time())
     return ok
 
+POWER = {"busy": False, "msg": ""}
+GUARD_CONF = "/etc/kayanet/power-guard.conf"
+def power_state():
+    parked = not os.path.ismount("/library")
+    uv = False
+    try:
+        t = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=3).stdout.strip().split("=")[-1]
+        uv = bool(int(t, 16) & 1)
+    except Exception: pass
+    auto = True
+    try: auto = "AUTO=off" not in open(GUARD_CONF).read()
+    except OSError: pass
+    return {"parked": parked, "undervoltage": uv, "auto": auto, "busy": POWER["busy"], "msg": POWER["msg"]}
+def run_power(act):
+    POWER.update(busy=True, msg="")
+    try:
+        r = subprocess.run([os.path.join(REPO, "scripts", "disk-power.sh"), act], capture_output=True, text=True, timeout=180)
+        POWER["msg"] = (r.stdout + r.stderr).strip().splitlines()[-1][:200] if (r.stdout + r.stderr).strip() else ""
+    except Exception as e: POWER["msg"] = f"hata/error: {e}"
+    finally: POWER["busy"] = False
+
 def run_job(sel):
     conf = tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False)
     for p in sel: conf.write(f"{CAT_BY[p]['folder']} {p}\n")
@@ -84,6 +105,7 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/status"):
             du = shutil.disk_usage(DEST if os.path.isdir(DEST) else "/")
             return self._json(200, {"internet": internet(), "free_mb": du.free // 2**20, "installed": installed(), "job": JOB})
+        if self.path.startswith("/power"): return self._json(200, power_state())
         self._json(404, {"error": "yok"})
     def do_POST(self):
         try: d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0))
@@ -104,6 +126,18 @@ class H(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "action": act})
             threading.Timer(2, lambda: subprocess.Popen(cmd)).start()
             return
+        if self.path.startswith("/power"):
+            act = d.get("action")
+            if act in ("auto_on", "auto_off"):
+                os.makedirs("/etc/kayanet", exist_ok=True)
+                with open(GUARD_CONF, "w") as f: f.write("AUTO=" + ("on" if act == "auto_on" else "off") + chr(10))
+                return self._json(200, power_state())
+            if act not in ("off", "on"): return self._json(400, {"error": "bilinmeyen işlem"})
+            with LOCK:
+                if POWER["busy"]: return self._json(409, {"error": "işlem sürüyor"})
+                POWER["busy"] = True
+            threading.Thread(target=run_power, args=(act,), daemon=True).start()
+            return self._json(200, {"started": act})
         if self.path.startswith("/setpin"):
             new = str(d.get("new", "")).strip()
             if not re.fullmatch(r"\d{4,12}", new): return self._json(400, {"error": "PIN 4-12 rakam olmalı"})
