@@ -8,13 +8,14 @@
     "#kn-bar span{background:#fff;color:#14202e;border-radius:999px;padding:8px 10px;box-shadow:0 2px 10px rgba(0,0,0,.2);white-space:nowrap}" +
     "#kn-bar .w{background:#d98a00;color:#fff}#kn-bar .b{background:#d33a2c;color:#fff}#kn-bar .g{background:#1a9d5b;color:#fff}" +
     "#kn-bar button{border:0;border-radius:999px;width:34px;height:31px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.2);cursor:pointer;font-size:14px}" +
-    "body{padding-top:48px!important}@media (max-width:560px){#kn-bar .x{display:none}#kn-bar{right:96px}}";
+    (window.KN_BAR_MINIMAL ? "" : "body{padding-top:48px!important}") + "@media (max-width:560px){#kn-bar .x{display:none}#kn-bar{right:96px}}";
   document.head.appendChild(css);
   var bar = document.createElement("div"); bar.id = "kn-bar"; bar.setAttribute("data-kn-skip", "");
   var pills = document.createElement("div"); pills.style.cssText = "display:flex;gap:6px"; bar.appendChild(pills);
   var en = function () { return window.KN && KN.lang === "en"; };
   var cls = function (p) { return p >= 90 ? "b" : p >= 75 ? "w" : ""; };
   function draw(s) {
+    if (window.KN_BAR_MINIMAL) return;
     var h = "", tr = !en();
     var bt = s.battery;
     if (bt && bt.pct != null) {

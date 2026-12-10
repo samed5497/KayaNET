@@ -129,6 +129,7 @@ class H(BaseHTTPRequestHandler):
         try: d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0))
         except Exception: return self._json(400, {"error": "geçersiz istek"})
         if not check_pin(self.client_address[0], d.get("pin", "")): return self._json(403, {"error": "PIN yanlış ya da çok fazla deneme"})
+        if self.path.startswith("/auth"): return self._json(200, {"ok": True})
         if self.path.startswith("/download"):
             sel = [p for p in d.get("items", []) if p in CAT_BY]
             if not sel: return self._json(400, {"error": "geçerli içerik seçilmedi"})
