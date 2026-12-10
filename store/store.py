@@ -106,6 +106,10 @@ class H(BaseHTTPRequestHandler):
             du = shutil.disk_usage(DEST if os.path.isdir(DEST) else "/")
             return self._json(200, {"internet": internet(), "free_mb": du.free // 2**20, "installed": installed(), "job": JOB})
         if self.path.startswith("/power"): return self._json(200, power_state())
+        if self.path.startswith("/swap"):
+            r = subprocess.run([os.path.join(REPO, "scripts", "swap-set.sh"), "status"], capture_output=True, text=True, timeout=20)
+            try: return self._json(200, json.loads(r.stdout))
+            except Exception: return self._json(500, {"error": "okunamadı"})
         self._json(404, {"error": "yok"})
     def do_POST(self):
         try: d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0))
@@ -126,6 +130,13 @@ class H(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "action": act})
             threading.Timer(2, lambda: subprocess.Popen(cmd)).start()
             return
+        if self.path.startswith("/swap"):
+            try: sd, dk = int(d.get("sd_mb")), int(d.get("disk_mb"))
+            except (TypeError, ValueError): return self._json(400, {"error": "geçersiz değer"})
+            r = subprocess.run([os.path.join(REPO, "scripts", "swap-set.sh"), str(sd), str(dk)], capture_output=True, text=True, timeout=300)
+            if r.returncode != 0: return self._json(400, {"error": (r.stderr.strip().splitlines() or ["hata"])[-1][:200]})
+            try: return self._json(200, json.loads(r.stdout.strip().splitlines()[-1]))
+            except Exception: return self._json(200, {"ok": True})
         if self.path.startswith("/power"):
             act = d.get("action")
             if act in ("auto_on", "auto_off"):

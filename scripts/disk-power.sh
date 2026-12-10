@@ -19,7 +19,7 @@ PAUSE=$RUN/guard-pause-until
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 FALLBACK_SRC="${FALLBACK_SRC:-$REPO/www/home/disk-kapali.html}"
 # Durdurma sırası / stop order (başlatma tersine / start in reverse)
-SERVICES="kayanet-ask kiwix-serve calibre-web transmission-daemon mongodb"
+SERVICES="kayanet-ask kayanet-llm kayanet-translate php8.4-fpm mariadb kiwix-serve calibre-web transmission-daemon mongodb"
 log(){ echo "[$(date +%T)] $*"; logger -t kayanet-disk-power "$*" 2>/dev/null || true; }
 die(){ log "HATA / ERROR: $*"; exit 1; }
 [ "$EUID" -eq 0 ] || die "sudo ile çalıştır / run with sudo"
@@ -49,11 +49,15 @@ cmd_off(){
   sleep 2; sync
   # Diskteki takas dosyası /library'yi meşgul eder; önce bırak (içeriği SD'deki takasa/RAM'e döner)
   # The swap file on the disk keeps /library busy; release it first (its pages move to the SD swap/RAM)
-  swapoff "$LIB/swapfile" 2>/dev/null || { for s in $active; do systemctl start "$s"; done; die "takas boşaltılamadı (RAM yetersiz?) / swapoff failed"; }
+  # /library altındaki "bind" bağlarını önce ayır / release the bind mounts of /library/data first
+  BINDS=$(awk '$4 ~ /bind/ && $1 ~ /^\/library\// {print $2}' /etc/fstab | tac)
+  for b in $BINDS; do mountpoint -q "$b" && umount "$b"; done
+  swapoff "$LIB/swapfile" 2>/dev/null || { for b in $(echo "$BINDS" | tac); do mount "$b"; done; for s in $active; do systemctl start "$s"; done; die "takas boşaltılamadı (RAM yetersiz?) / swapoff failed"; }
   if ! umount "$LIB" 2>/dev/null; then
     sleep 3; umount "$LIB" 2>/dev/null || {
       log "bağlantı kesilemedi, kullanan: $(fuser -vm "$LIB" 2>&1 | tail -n +2 | head -3 | tr '\n' ';')"
       [ -f "$LIB/swapfile" ] && swapon -p 10 "$LIB/swapfile" 2>/dev/null
+      for b in $(echo "$BINDS" | tac); do mount "$b"; done
       for s in $active; do systemctl start "$s"; done; die "/library meşgul / busy"; }
   fi
   touch "$FLAG"
@@ -76,6 +80,7 @@ cmd_on(){
     [ -e "/dev/disk/by-uuid/$uuid" ] || die "disk 45 sn içinde görünmedi / disk did not appear in 45 s"
   fi
   mount "$LIB" || die "mount başarısız / mount failed"
+  for b in $(awk '$4 ~ /bind/ && $1 ~ /^\/library\// {print $2}' /etc/fstab); do mountpoint -q "$b" || mount "$b"; done
   rm -f "$FLAG"
   [ -f "$LIB/swapfile" ] && swapon -p 10 "$LIB/swapfile" 2>/dev/null
   echo $(( $(date +%s) + 600 )) > "$PAUSE"

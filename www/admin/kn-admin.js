@@ -80,3 +80,14 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
+
+/* Giriş penceresinde kullanıcı adı hazır gelir: admin (değiştirilebilir). Parola tek: yönetici şifresi.
+   The login dialog pre-fills the user name "admin" (editable); there is a single admin password. */
+(function () {
+  function fill() {
+    var u = document.getElementById("iiabAdminUserName");
+    if (u && !u.value) { u.value = "admin"; u.dispatchEvent(new Event("input", { bubbles: true })); var l = u.parentNode.querySelector("label"); if (l) l.classList.add("active"); var p = document.getElementById("iiabAdminUserPassword"); if (p && document.activeElement !== p) setTimeout(function () { p.focus(); }, 300); }
+  }
+  new MutationObserver(fill).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ["class", "style"] });
+  document.addEventListener("DOMContentLoaded", fill); setTimeout(fill, 1000);
+})();

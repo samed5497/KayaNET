@@ -46,10 +46,10 @@
 <div class="wrap">
   <nav><a href="/home/">← Ana sayfa</a></nav>
   <h1>Ayarlar</h1>
-  <p class="sub">Cihazı bu sayfadan yönet. Değişiklikler için yönetici PIN'i gerekir.</p>
+  <p class="sub">Cihazı bu sayfadan yönet. Değişiklikler için yönetici şifresi gerekir.</p>
 
-  <div class="box"><strong>Yönetici PIN</strong>
-    <div class="row" style="margin-top:8px"><input type="password" id="pin" placeholder="Mevcut PIN" inputmode="numeric" autocomplete="off"></div>
+  <div class="box"><strong>Yönetici girişi</strong>
+    <div class="row" style="margin-top:8px"><input type="text" id="usr" value="admin" readonly style="width:110px" aria-label="Kullanıcı adı"><input type="password" id="pin" placeholder="Şifre" inputmode="numeric" autocomplete="off"></div>
   </div>
 
   <h3>Güç</h3>
@@ -68,9 +68,20 @@
     <p class="sub" style="margin:8px 0 0">Güç kaynağı zayıfken (düşük voltaj uyarısı) disk bozulabilir. Kapatınca içerikler, kütüphane ve haritalar kullanılamaz; cihaz açık kalır. Diski geri açmak için bu sayfa yerine açılan "Disk kapalı" sayfasındaki düğmeyi kullan. <span id="dst"></span></p>
   </div>
 
-  <h3>PIN değiştir</h3>
+  <h3>Sanal bellek (takas)</h3>
+  <div class="box">
+    <div class="row">
+      <label class="sub" style="margin:0">SD kart takası (hızlı) <select id="swsd"><option value="0">Kapalı</option><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="6144">6 GB</option><option value="8192">8 GB</option></select></label>
+      <label class="sub" style="margin:0">Disk takası (yavaş, taşma payı) <select id="swdk"><option value="0">Kapalı</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option><option value="16384">16 GB</option><option value="32768">32 GB</option></select></label>
+      <button class="btn g" id="swset">Uygula</button>
+    </div>
+    <p class="sub" style="margin:8px 0 0" id="swinfo"></p>
+    <p class="sub" style="margin:6px 0 0">Takas RAM dolunca devreye girer; RAM'i hızlandırmaz, bellek yetmeyince çökmeyi önler. SD takası öncelikli ve daha hızlıdır ama SD kartı yıpratır; disk takası yavaştır. Değişiklik birkaç saniye sürer.</p>
+  </div>
+
+  <h3>Şifre değiştir</h3>
   <div class="box row">
-    <input type="password" id="npin" placeholder="Yeni PIN (4-12 rakam)" inputmode="numeric" autocomplete="off">
+    <input type="password" id="npin" placeholder="Yeni şifre (4-12 rakam)" inputmode="numeric" autocomplete="off">
     <button class="btn g" id="setpin">Kaydet</button>
   </div>
 
@@ -98,11 +109,16 @@ function pwr(){ fetch(API + "/power", {cache:"no-store"}).then(r => r.json()).th
   $("dauto").checked = p.auto; $("dst").textContent = p.undervoltage ? L("Şu an düşük voltaj var.","Under-voltage right now.") : L("Şu an voltaj sorunu yok.","No under-voltage right now."); }).catch(() => {}); }
 $("dauto").onchange = () => call("/power", {action: $("dauto").checked ? "auto_on" : "auto_off"}).then(pwr);
 $("dpark").onclick = () => { if (confirm(L("Disk kapatılsın mı? İçerikler geri açılana kadar kullanılamaz.","Park the disk? Content will be unavailable until re-enabled."))) call("/power", {action:"off"}).then(ok => ok && ($("msg").textContent = L("Kapatılıyor; 20–30 sn sonra sayfa 'Disk kapalı' olur.","Parking; the page becomes 'Disk parked' in 20-30 s."))); };
+function swp(){ fetch(API + "/swap", {cache:"no-store"}).then(r => r.json()).then(w => {
+  const near = (sel, v) => { let best = sel.options[0]; for (const o of sel.options) if (Math.abs(o.value - v) < Math.abs(best.value - v)) best = o; sel.value = best.value; };
+  near($("swsd"), w.sd_mb); near($("swdk"), w.disk_mb);
+  $("swinfo").textContent = L(`RAM ${w.ram} MB · SD'de boş ${Math.round(w.sd_free_mb/1024)} GB · Diskte boş ${w.disk_mounted ? Math.round(w.disk_free_mb/1024) + " GB" : "(disk kapalı)"}`, `RAM ${w.ram} MB · SD free ${Math.round(w.sd_free_mb/1024)} GB · Disk free ${w.disk_mounted ? Math.round(w.disk_free_mb/1024) + " GB" : "(parked)"}`); }).catch(() => {}); }
+$("swset").onclick = () => { $("swset").disabled = true; call("/swap", {sd_mb: +$("swsd").value, disk_mb: +$("swdk").value}).then(() => { $("swset").disabled = false; swp(); }); };
 function stat(){ fetch(API + "/status", {cache:"no-store"}).then(r => r.json()).then(s => {
   $("stat").innerHTML = `<span class="pill ${s.internet ? "ok" : "bad"}">${s.internet ? L("İnternet var","Internet OK") : L("İnternet yok","No internet")}</span><span class="pill">${L("Boş alan","Free space")}: ${(s.free_mb/1024).toFixed(1)} GB</span><span class="pill">${L("Yüklü içerik","Installed")}: ${s.installed.length}</span>`;
 }).catch(() => { $("stat").textContent = L("Servis çalışmıyor.","Service not running."); }); }
 KN.init({ base:"tr", dict:"/home/i18n/home-en.json", titleOf: l => l === "en" ? "KayaNET · Settings" : "KayaNET · Ayarlar", onChange: stat });
-stat(); pwr();
+stat(); pwr(); swp();
 </script>
 </body>
 </html>
