@@ -69,6 +69,12 @@
     <p class="sub" style="margin:8px 0 0">Güç kaynağı zayıfken (düşük voltaj uyarısı) disk bozulabilir. Kapatınca içerikler, kütüphane ve haritalar kullanılamaz; cihaz açık kalır. Disk kapalıyken bu sayfa ve ana sayfa yine açılır; "Diski aç" düğmesiyle geri açarsın. <span id="dst"></span></p>
   </div>
 
+  <h3>Güç tasarruf modu</h3>
+  <div class="box">
+    <label class="row" style="margin:0"><input type="checkbox" id="saver"> <b>Güç tasarrufu</b> <span class="sub" id="sst" style="margin:0"></span></label>
+    <p class="sub" style="margin:8px 0 0">Enerjinin kıt olduğu zamanlar için: işlemci en çok 600 MHz'e iner, HDMI, LED ve Bluetooth kapanır, yapay zekâ ve çeviri servisleri durur, disk boşta uyur. Ana sayfa, içerikler ve kütüphane çalışır; yapay zekâ sorusu ve çeviri kapalıyken yanıt vermez.</p>
+  </div>
+
   <h3>VPN (Tailscale)</h3>
   <div class="box">
     <div id="vpnst" class="sub" style="margin:0 0 8px"></div>
@@ -123,7 +129,9 @@ $("reboot").onclick = () => { if (confirm(L("Cihaz yeniden başlatılsın mı?",
 $("off").onclick = () => { if (confirm(L("Cihaz KAPATILSIN mı?","Power OFF the device?"))) call("/system", {action:"poweroff"}).then(ok => ok && ($("msg").textContent = L("Kapanıyor.","Shutting down."))); };
 $("setpin").onclick = async () => { if (await call("/setpin", {new:$("npin").value})) { $("pin").value = $("npin").value; $("npin").value = ""; } };
 function pwr(){ fetch(API + "/power", {cache:"no-store"}).then(r => r.json()).then(p => {
+  $("saver").checked = !!(p.saver && p.saver.on); $("sst").textContent = p.saver ? (p.saver.mhz + " MHz · " + p.saver.governor) : "";
   $("dauto").checked = p.auto; $("dpark").hidden = p.parked; $("dopen").hidden = !p.parked; $("dst").textContent = p.undervoltage ? L("Şu an düşük voltaj var.","Under-voltage right now.") : L("Şu an voltaj sorunu yok.","No under-voltage right now."); }).catch(() => {}); }
+$("saver").onchange = () => call("/power", {action: $("saver").checked ? "saver_on" : "saver_off"}).then(pwr);
 $("dauto").onchange = () => call("/power", {action: $("dauto").checked ? "auto_on" : "auto_off"}).then(pwr);
 $("dopen").onclick = () => call("/power", {action:"on"}).then(ok => ok && ($("msg").textContent = L("Disk açılıyor, 30–60 sn sürebilir.","Turning the disk on, this can take 30-60 s.")));
 $("dpark").onclick = () => { if (confirm(L("Disk kapatılsın mı? İçerikler geri açılana kadar kullanılamaz.","Park the disk? Content will be unavailable until re-enabled."))) call("/power", {action:"off"}).then(ok => ok && ($("msg").textContent = L("Kapatılıyor; 20–30 sn sonra sayfa 'Disk kapalı' olur.","Parking; the page becomes 'Disk parked' in 20-30 s."))); };

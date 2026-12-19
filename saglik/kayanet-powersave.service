@@ -1,0 +1,10 @@
+[Unit]
+Description=KayaNET: güç tasarruf modunu açılışta uygula / apply power-save mode at boot
+After=local-fs.target kayanet-llm.service
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/scripts/power-save.sh boot
+
+[Install]
+WantedBy=multi-user.target

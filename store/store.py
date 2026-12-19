@@ -57,6 +57,11 @@ def check_pin(ip, pin):
 
 POWER = {"busy": False, "msg": ""}
 GUARD_CONF = "/etc/kayanet/power-guard.conf"
+def saver_state():
+    try:
+        r = subprocess.run([os.path.join(REPO, "scripts", "power-save.sh"), "status"], capture_output=True, text=True, timeout=5)
+        return json.loads(r.stdout)
+    except Exception: return {"on": False}
 def power_state():
     parked = not os.path.ismount("/library")
     uv = False
@@ -67,7 +72,7 @@ def power_state():
     auto = True
     try: auto = "AUTO=off" not in open(GUARD_CONF).read()
     except OSError: pass
-    return {"parked": parked, "undervoltage": uv, "auto": auto, "busy": POWER["busy"], "msg": POWER["msg"]}
+    return {"parked": parked, "undervoltage": uv, "auto": auto, "saver": saver_state(), "busy": POWER["busy"], "msg": POWER["msg"]}
 def ts(*args, t=30):
     return subprocess.run(["tailscale", *args], capture_output=True, text=True, timeout=t)
 def vpn_status():
@@ -180,6 +185,9 @@ class H(BaseHTTPRequestHandler):
             if act in ("auto_on", "auto_off"):
                 os.makedirs("/etc/kayanet", exist_ok=True)
                 with open(GUARD_CONF, "w") as f: f.write("AUTO=" + ("on" if act == "auto_on" else "off") + chr(10))
+                return self._json(200, power_state())
+            if act in ("saver_on", "saver_off"):
+                subprocess.run([os.path.join(REPO, "scripts", "power-save.sh"), act[6:]], capture_output=True, timeout=60)
                 return self._json(200, power_state())
             if act not in ("off", "on"): return self._json(400, {"error": "bilinmeyen işlem"})
             with LOCK:
